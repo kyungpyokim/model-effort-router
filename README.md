@@ -1,5 +1,8 @@
 # Model Effort Router
 
+> [!WARNING]
+> **Experimental.** This project is not maintained for production use. Interfaces, config, and host integrations may change or break without notice.
+
 한국어 문서는 [README.ko.md](README.ko.md)를 참고하세요.
 
 MER (Model Effort Router) classifies a development request as a **role + effort** and recommends the matching host model. MER handles model and effort selection; the host handles work, review, and fixes. Recommendations do not change the active turn's settings.
