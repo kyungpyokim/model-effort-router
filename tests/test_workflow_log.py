@@ -29,26 +29,30 @@ class WorkflowLogTest(HookCase):
         self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "", ""))
         return self.log_events()[-1]
 
-    def test_route_event_records_host_turn_and_selection_advice(self):
+    def test_route_event_records_host_turn_and_delegation_request(self):
         ev = self.route()
         self.assertEqual((ev["host"], ev["turn_id"]), ("codex", "t1"))
         self.assertEqual(
             ev["advice"],
             {
-                "action": "recommend",
-                "selection_only": True,
+                "action": "delegation_requested",
+                "selection_only": False,
                 "main_model": "gpt-6-luna",
                 "routed_model": "gpt-6.2-astra",
                 "routed_effort": "medium",
                 "agent": "reasoning",
+                "invocation": {"model": "gpt-6.2-astra", "reasoning_effort": "medium"},
             },
         )
         self.assertNotIn("ZEBRA_PROMPT_MARKER", json.dumps(ev))
 
     def test_same_model_and_unknown_main_actions(self):
-        self.assertEqual(self.route(role="plan", model="gpt-6.2-astra")["advice"]["action"], "already_selected")
-        self.assertNotIn("invocation", self.route(role="plan", model="gpt-6.2-astra")["advice"])
-        self.assertEqual(self.route(role="plan", model=None)["advice"]["action"], "recommend")
+        self.assertEqual(self.route(role="plan", model="gpt-6.2-astra")["advice"]["action"], "delegation_requested")
+        self.assertEqual(
+            self.route(role="plan", model="gpt-6.2-astra")["advice"]["invocation"],
+            {"model": "gpt-6.2-astra", "reasoning_effort": "medium"},
+        )
+        self.assertEqual(self.route(role="plan", model=None)["advice"]["action"], "delegation_requested")
 
     def test_subagent_start_and_stop_correlate_with_the_route(self):
         self.route()
@@ -94,15 +98,15 @@ class WorkflowLogTest(HookCase):
         self.sub("start", model="gpt-6.2-astra", agent_id="a1")
         self.route(model="gpt-6.2-astra")  # a later prompt: Main inline
         stop = self.sub("stop", model="gpt-6.2-astra", agent_id="a1")
-        self.assertEqual(stop["correlation"]["expected"]["action"], "recommend")
+        self.assertEqual(stop["correlation"]["expected"]["action"], "delegation_requested")
         self.assertIs(stop["correlation"]["matched"], True)
         orphan = self.sub("stop", agent_id="other")
         self.assertEqual(orphan["correlation"], {"expected": None, "matched": None, "matched_on": []})
 
-    def test_already_selected_route_remains_model_comparable_on_codex(self):
+    def test_delegation_request_remains_model_comparable_when_main_matches(self):
         self.route(role="plan", model="gpt-6.2-astra")
         start = self.sub("start", model="gpt-6.2-astra")
-        self.assertEqual(start["correlation"]["expected"]["action"], "already_selected")
+        self.assertEqual(start["correlation"]["expected"]["action"], "delegation_requested")
         self.assertIs(start["correlation"]["matched"], True)
 
     def test_claude_haiku_route_is_not_comparable(self):
@@ -176,21 +180,26 @@ def _host(name):
 
 
 class RecommendationAgreementTest(unittest.TestCase):
-    def test_logged_route_and_rendered_advice_are_selection_only(self):
+    def test_codex_delegation_and_other_hosts_recommendation_contracts(self):
         for host, model, main, action in (
-            ("codex", "gpt-6.2-astra", "gpt-6-luna", "recommend"),
-            ("codex", "gpt-6.2-astra", "gpt-6.2-astra", "already_selected"),
+            ("codex", "gpt-6.2-astra", "gpt-6-luna", "delegation_requested"),
+            ("codex", "gpt-6.2-astra", "gpt-6.2-astra", "delegation_requested"),
             ("claude", "claude-opus-5-5", "claude-sonnet-5-5", "recommend"),
         ):
             with self.subTest(host=host, main=main):
                 plan, h = _plan(model), _host(host)
                 info, text = advice.summary(plan, h, main), advice.render(plan, h, main)
                 self.assertEqual(info["action"], action)
-                self.assertTrue(info["selection_only"])
-                self.assertNotIn("invocation", info)
                 self.assertIn(model, text)
-                self.assertNotIn("Subagent", text)
-                self.assertNotIn("invoke:", text)
+                if host == "codex":
+                    self.assertFalse(info["selection_only"])
+                    self.assertEqual(info["invocation"]["model"], model)
+                    self.assertEqual(info["invocation"]["reasoning_effort"], "medium")
+                    self.assertIn("spawn_agent", text)
+                else:
+                    self.assertTrue(info["selection_only"])
+                    self.assertNotIn("invocation", info)
+                    self.assertNotIn("Subagent", text)
 
     def test_every_no_route_plan_logs_no_route_and_only_a_missing_decision_logs_off(self):
         for mode in ("auto", "manual", "off", "invalid_override"):

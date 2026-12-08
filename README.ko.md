@@ -53,7 +53,7 @@ bun install --frozen-lockfile
 
 모든 호스트 통합은 기본 모델 추천과 설정된 대안 후보를 안내할 수 있습니다. Codex·Claude·Antigravity는 hook 안내에, OpenCode는 `model_options`에 후보를 표시합니다. 이 후보는 현재 모델을 바꾸거나 자동 재시도를 실행하지 않습니다. 호스트별 제약은 각 플러그인 README를 참고하십시오.
 
-모든 호스트 통합은 모델·effort 추천만 제공합니다. Marketplace 플러그인 설치는 공유 runtime을 설치하거나 업데이트하지 않습니다. runtime을 업데이트할 때는 이 checkout에서 `python3 scripts/install_core.py`를 다시 실행하십시오. 호스트별 자세한 내용은 [Codex 플러그인 가이드](https://developers.openai.com/plugins/build/plugins), [Claude Code marketplace 가이드](https://code.claude.com/docs/en/plugin-marketplaces), [Antigravity 플러그인 가이드](https://antigravity.google/docs/plugins/), [OpenCode 플러그인 가이드](https://dev.opencode.ai/docs/plugins/)를 참고하십시오.
+호스트 통합은 활성 모델·effort를 직접 바꾸지 않습니다. Codex는 모델·effort 추천과 함께 네이티브 서브에이전트 위임을 요청하고, Claude·Antigravity·OpenCode는 각 플러그인 문서에 설명된 추천 동작을 제공합니다. Marketplace 플러그인 설치는 공유 runtime을 설치하거나 업데이트하지 않습니다. runtime을 업데이트할 때는 이 checkout에서 `python3 scripts/install_core.py`를 다시 실행하십시오. 호스트별 자세한 내용은 [Codex 플러그인 가이드](https://developers.openai.com/plugins/build/plugins), [Claude Code marketplace 가이드](https://code.claude.com/docs/en/plugin-marketplaces), [Antigravity 플러그인 가이드](https://antigravity.google/docs/plugins/), [OpenCode 플러그인 가이드](https://dev.opencode.ai/docs/plugins/)를 참고하십시오.
 
 ## 업데이트와 릴리스
 
@@ -248,9 +248,9 @@ python3 <plugin>/bin/mer off --local               # 현재 저장소 로컬에�
 
 `mer on`과 `mer off`는 라우터를 전역 또는 로컬(`--local`)로 즉시 켜고 끕니다. 비활성화(`mode: "off"`) 시 분류기 호출과 프롬프트 조언 주입을 완전히 건너뛰고(bypass) 호스트 기본 모델로 직접 동작합니다. `mer status`는 현재 라우터 활성 여부(`ON`/`OFF`), 적용 모드, 설정 출처를 출력합니다. Antigravity, Claude Code, Codex 플러그인은 `router` 스킬을 통해 채팅창에서 `/router on` 및 `/router off` 슬래시 명령도 지원합니다.
 
-OpenCode의 `mer` 도구도 같은 모델·effort 추천을 반환하며, `mer_report`는 로그를 요약합니다. 호스트 hook은 추천을 추가할 뿐 활성 모델/effort를 변경하지 않습니다. Codex·Claude 데스크톱 앱은 hook 출력을 표시하지 않으므로, hook 조언은 Main이 첫 답변 줄에 추천을 적도록 요청합니다.
+OpenCode의 `mer` 도구도 같은 모델·effort 추천을 반환하며, `mer_report`는 로그를 요약합니다. 호스트 hook은 활성 모델/effort를 직접 변경하지 않습니다. Codex에서는 hook이 Main에게 라우팅된 작업을 추천 모델·effort의 네이티브 서브에이전트에 위임하도록 요청합니다. hook이 직접 서브에이전트를 시작하지는 않으며, 호스트 지침이나 도구가 이를 제한하거나 요청한 설정을 거부할 수 있습니다. Claude는 계속 추천만 제공합니다. Codex·Claude 데스크톱 앱은 hook 출력을 표시하지 않으므로, 두 통합 모두 Main이 첫 답변 줄에 라우팅 결과를 적도록 요청합니다.
 
-호스트의 의도한 작업 흐름은 **작업 지시 → MER 모델·effort 추천 → 호스트 작업 → 호스트 리뷰 → 호스트 수정**입니다. MER는 추천에서 종료하며 worker 실행, 리뷰, 수정, 검증 루프를 시작하지 않습니다.
+호스트의 작업 흐름은 **작업 지시 → MER 모델·effort 라우팅 → 호스트 작업**입니다. Codex에서는 Main이 라우팅된 작업을 네이티브 서브에이전트에 맡기도록 요청받으며, MER hook이 직접 시작하지는 않습니다. 다른 호스트는 기존의 추천 동작을 유지합니다. MER가 리뷰, 수정, 검증 루프를 시작하지는 않습니다.
 
 ## 설정
 
@@ -297,11 +297,11 @@ Jev 인증 정보는 전역 사용자 설정에만 둘 수 있습니다. 자세�
 
 세션마다 `~/.local/state/model-effort-router/<session>-<hash>.log.jsonl`에 기록됩니다(`MER_STATE_DIR`로 변경 가능). 이벤트에는 `route`(결정과 advice action), 호스트가 보고한 `subagent_start`/`subagent_stop`, 과거 `run`, `context_refresh`, 고정 코드 `error`가 포함될 수 있습니다. 현재 MER는 `run` 이벤트를 새로 만들지 않으며 예전 로그는 호환성을 위해 읽습니다. 프롬프트와 Subagent 출력은 저장하지 않습니다.
 
-- `subagent_start`에는 세션의 마지막 `route`를 기준으로 한 `correlation.expected`와 `correlation.matched`가 붙습니다. 현재 route는 `selection_only`로 표시됩니다. Codex는 호스트가 보고한 Subagent 모델과 추천 모델을 비교할 수 있습니다(`matched_on: ["model"]`). Claude lifecycle payload에는 모델이 없어 현재 route에서는 비교하지 않습니다(`matched_on: []`). MER는 호스트 이벤트를 기록할 뿐 Subagent를 실행하거나 지시하지 않습니다. 과거 `selection_only` 없는 route는 Claude agent type 비교를 계속 지원합니다. effort는 검증하지 않습니다.
+- `subagent_start`에는 세션의 마지막 `route`를 기준으로 한 `correlation.expected`와 `correlation.matched`가 붙습니다. Codex route advice는 위임 요청을 기록하고, 호스트가 보고한 Subagent 모델과 요청 모델을 비교합니다(`matched_on: ["model"]`). 이는 보고된 모델만 확인하며 effort나 작업 위임 완료 여부를 증명하지 않습니다. Claude lifecycle payload에는 모델이 없어 추천 전용 route를 비교하지 않습니다(`matched_on: []`). MER는 호스트 이벤트를 기록합니다. Codex advice만 Main에게 위임을 요청하며 hook이 Subagent를 직접 실행하지는 않습니다. 과거 `selection_only` 없는 route는 기존 Claude agent type 비교를 계속 지원합니다. effort는 검증하지 않습니다.
 - `subagent_stop`은 같은 `agent_id`의 `subagent_start`가 가진 `correlation`을 복사하며, 없으면 `null`입니다.
 - Subagent 이벤트는 Codex의 `turn_id`를 `agent_turn_id`로 기록합니다. 이는 child turn이며 route의 `turn_id`와 다릅니다.
 - 분류기 fallback: 분류기가 실패해 라우팅이 fallback으로 넘어가면 `route` 이벤트에 `classifier_causes`(예: `["jev:HTTP 503"]`, backend 이름, 오류 타입, HTTP 상태 코드만 기록하며 오류 메시지는 기록하지 않음)가 남고 `no_route`와 모든 분류기가 실패한 경우에도 기록됩니다. hook은 `[model-effort-router] classifier fallback: jev failed (HTTP 503) → classified by openai_decisions`를 표시하고, 모든 분류기가 실패하면 `classifier failed: ...; no routing advice this turn.`을 표시합니다. Codex와 Claude 데스크톱 앱은 hook 메시지를 표시하지 않으므로 advice가 Main에게 사용자에게 알리라고도 지시합니다.
-- hook은 라우팅 추천만 제공하며 활성 모델이나 effort를 바꾸지 않습니다. route 로그에는 추천 프로필과 가능한 경우 Main 모델이 기록됩니다. Codex role 설정(`.codex/agents/*.toml`)은 추천과 다르게 설정할 수 있습니다. 호스트가 보고한 Subagent 모델을 비교할 수 있지만, effort를 검증하거나 실행을 제어하지는 않습니다.
+- hook은 활성 모델이나 effort를 직접 바꾸지 않습니다. route 로그에는 라우팅 프로필과 가능한 경우 Main 모델이 기록됩니다. Codex에서는 hook이 Main에게 선택된 모델·effort로 위임하도록 요청하지만, role 설정(`.codex/agents/*.toml`)이나 호스트 정책이 이를 덮어쓰거나 막을 수 있습니다. 호스트가 보고한 Subagent 모델로 모델 일치 여부를 볼 수 있지만, effort를 검증하거나 실행을 강제하지는 않습니다.
 - 한계: 마지막 route는 로그 끝 64KB 안에서만 찾으며, 라우팅이 `off`인 프롬프트는 `route` 이벤트를 쓰지 않으므로 그 뒤 시작한 Subagent는 이전에 기록된 route와 비교됩니다.
 
 ```bash

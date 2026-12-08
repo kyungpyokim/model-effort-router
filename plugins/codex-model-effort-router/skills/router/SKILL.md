@@ -7,7 +7,7 @@ description: Turn model-effort-router on or off (default: on). When off, model r
 
 Enable or disable `model-effort-router`.
 
-- **Default:** `on` (`auto`). The router automatically classifies development requests and recommends the optimal model tier and reasoning effort.
+- **Default:** `on` (`auto`). The router automatically classifies development requests, selects a model and effort, and asks Main to delegate eligible routed tasks to a native Subagent when host instructions and tools permit.
 - **When `off`:** Model routing is completely bypassed. The classifier is not invoked, hooks return immediately without advice, and the host agent executes directly with its default or active model.
 
 ## Commands

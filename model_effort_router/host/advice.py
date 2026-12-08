@@ -60,14 +60,23 @@ def summary(plan, host, main_model=None):
         return {"action": "no_route"}
     if not plan.decision:
         return {"action": "off"}
-    return {
-        "action": "already_selected" if _same_model(plan, host, main_model) else "recommend",
-        "selection_only": True,
+    result = {
+        "action": (
+            "delegation_requested"
+            if host.name == "codex"
+            else "already_selected"
+            if _same_model(plan, host, main_model)
+            else "recommend"
+        ),
+        "selection_only": host.name != "codex",
         "main_model": normalize(main_model),
         "routed_model": plan.model,
         "routed_effort": plan.applied_effort,
         "agent": plan.agent,
     }
+    if host.name == "codex":
+        return {**result, "invocation": {"model": plan.model, "reasoning_effort": plan.applied_effort}}
+    return result
 
 
 def _header(plan, decision):
@@ -92,6 +101,16 @@ def render(plan, host, main_model=None):
     alternatives = tuple(model for model in plan.model_options if model != plan.model)
     other = f" Other configured options: {', '.join(alternatives)} (user-selectable)." if alternatives else ""
     tag = reply_tag(plan, host)
+    if host.name == "codex":
+        return (
+            f"{tag}{_header(plan, decision)} Delegate this task to a native Subagent when host instructions "
+            f"and tools permit: spawn_agent(model={plan.model!r}, reasoning_effort={plan.applied_effort!r}, "
+            'fork_turns="none"). Use the default agent without a model-pinned specialist role when allowed. '
+            "Provide the task, relevant conversation context, constraints, and expected result; tell the Subagent: "
+            "routing is already applied; do not delegate this routed task again. Wait for and integrate its result. "
+            "If delegation or the requested settings are unavailable, tell the user and continue under host rules. "
+            "The hook requests delegation; it does not itself start an agent or change Main's settings." + other
+        )
     if _same_model(plan, host, main_model):
         return (
             f"{tag}{_header(plan, decision)} Main already uses {normalize(main_model)}. "

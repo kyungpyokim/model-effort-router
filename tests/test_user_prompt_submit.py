@@ -19,14 +19,15 @@ class UserPromptSubmitTest(HookCase):
         self.assertEqual(hook["hookEventName"], "UserPromptSubmit")
         return hook["additionalContext"]
 
-    def test_advisory_includes_only_role_effort_and_model_recommendation(self):
+    def test_routed_codex_advice_requests_subagent_with_selected_model_and_effort(self):
         self.fake = {"role": "review", "effort": "medium", "confidence": 0.8}
         advice = self.context(self.submit("Review the diff in parser.py"))
         self.assertIn("review → reasoning · gpt-6.2-astra · effort medium", advice)
-        self.assertIn("Recommended model: gpt-6.2-astra; effort: medium", advice)
-        self.assertIn("MER recommends model settings only", advice)
-        self.assertNotIn("Subagent", advice)
-        self.assertNotIn("Context Packet", advice)
+        self.assertIn("spawn_agent(model='gpt-6.2-astra', reasoning_effort='medium'", advice)
+        self.assertIn('fork_turns="none"', advice)
+        self.assertIn("Subagent", advice)
+        self.assertIn("do not delegate this routed task again", advice)
+        self.assertIn("does not itself start an agent", advice)
         self.assertNotIn("L1", advice)
 
     def test_codex_advice_tells_main_to_repeat_the_recommendation(self):
@@ -39,29 +40,31 @@ class UserPromptSubmitTest(HookCase):
         data = {"session_id": SID, "cwd": str(self.repo), "transcript_path": "/x", "prompt": DEV}
         return {**data, **extra}
 
-    def test_matching_main_model_still_recommends_effort_without_delegation(self):
+    def test_matching_main_model_still_requests_delegation(self):
         self.fake = {"role": "plan", "effort": "medium", "confidence": 0.8}
         proc = self.submit(payload=self.payload(model="GPT-6.2-Astra"))
         out = json.loads(proc.stdout)
-        self.assertIn("Main already uses gpt-6.2-astra", out["hookSpecificOutput"]["additionalContext"])
-        self.assertIn("Recommended effort: medium", out["hookSpecificOutput"]["additionalContext"])
-        self.assertNotIn("Subagent", out["systemMessage"])
+        self.assertIn(
+            "spawn_agent(model='gpt-6.2-astra', reasoning_effort='medium'",
+            out["hookSpecificOutput"]["additionalContext"],
+        )
+        self.assertIn("Subagent", out["hookSpecificOutput"]["additionalContext"])
         self.assertIn("gpt-6.2-astra · effort medium", out["systemMessage"])
 
-    def test_review_route_only_selects_a_model_and_effort(self):
+    def test_review_route_requests_a_reviewer_subagent(self):
         self.fake = {"role": "review", "effort": "medium", "confidence": 0.8}
         out = json.loads(self.submit(payload=self.payload(model="gpt-6.2-astra")).stdout)
         self.assertIn("review → reasoning", out["hookSpecificOutput"]["additionalContext"])
-        self.assertNotIn("reviewer", out["hookSpecificOutput"]["additionalContext"])
-        self.assertNotIn("Subagent", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("Subagent", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("spawn_agent", out["hookSpecificOutput"]["additionalContext"])
 
-    def test_main_model_failure_is_logged_and_falls_back_to_legacy_advice(self):
+    def test_main_model_failure_is_logged_and_keeps_delegation_request(self):
         self.fake = {"role": "plan", "effort": "medium", "confidence": 0.8}
         data = self.payload(model="gpt-6.2-astra", hook_event_name="UserPromptSubmit")
         env = self.env()
         with patch.object(codex_hooks, "main_model", side_effect=RuntimeError("SECRET")):
             out = codex_hooks.user_prompt_submit(data, env, PLUGIN)
-        self.assertIn("Recommended model: gpt-6.2-astra", out)
+        self.assertIn("spawn_agent(model='gpt-6.2-astra'", out)
         errors = [e for e in self.log_events() if e["event"] == "error"]
         self.assertEqual([(e["type"], e["code"]) for e in errors], [("RuntimeError", "MainModel_failed")])
         self.assertNotIn("SECRET", json.dumps(errors))
@@ -75,9 +78,9 @@ class UserPromptSubmitTest(HookCase):
         self.fake = {"role": "plan", "effort": "medium", "confidence": 0.8}
         for extra in ({"model": "gpt-6-luna"}, {}):
             out = json.loads(self.submit(payload=self.payload(**extra)).stdout)
-            self.assertNotIn("Main already runs", out["systemMessage"])
+            self.assertIn("gpt-6.2-astra", out["systemMessage"])
         advice = out["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Recommended model: gpt-6.2-astra", advice)
+        self.assertIn("spawn_agent(model='gpt-6.2-astra'", advice)
 
     def test_active_project_name_is_passed_to_the_router_from_hook_cwd(self):
         data = {

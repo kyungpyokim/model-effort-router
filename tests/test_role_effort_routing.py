@@ -226,7 +226,7 @@ class CliAndHookTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(routed.call_args.kwargs["repo_summary"], pathlib.Path(cwd).name)
 
-    def test_hook_is_fail_open_on_classifier_failure_and_advisory_only(self):
+    def test_hook_is_fail_open_on_classifier_failure_and_requests_native_delegation(self):
         out = io.StringIO()
         env = {"MER_USER_CONFIG": "/nonexistent", "HOME": "/nonexistent"}
         with patch(
@@ -243,12 +243,15 @@ class CliAndHookTests(unittest.TestCase):
                 0,
             )
         self.assertIn("classifier failed", out.getvalue())  # shown to the user; routing itself stays fail-open
-        # The route advice has no host-setting mutation command and does not execute a Subagent.
+        # The hook asks Main to delegate; it does not mutate host settings or launch an agent itself.
         plan = route("fix parser.py", explicit=True, role_override="fix", effort_override="medium")
         from model_effort_router.host.advice import render
 
         advice = render(plan, hosts.CODEX)
-        self.assertIn("does not change them", advice)
+        self.assertIn("spawn_agent", advice)
+        self.assertIn("gpt-6-luna", advice)
+        self.assertIn("medium", advice)
+        self.assertIn("does not itself start an agent", advice)
         self.assertNotIn("turn/settings/update", advice)
 
     def test_cli_automatic_route_reports_no_route_even_when_the_classifier_decided_it(self):
@@ -300,23 +303,29 @@ class CliAndHookTests(unittest.TestCase):
         self.assertIn("--ignore-user-config", seen["argv"])
         self.assertEqual(seen["env"]["MER_CLASSIFIER"], "1")
 
-    def test_host_docs_describe_model_selection_only(self):
+    def test_host_docs_describe_route_behavior(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         for host in ("codex", "claude", "antigravity"):
             skill = (root / "plugins" / f"{host}-model-effort-router" / "skills/classify/SKILL.md").read_text()
             readme = (root / "plugins" / f"{host}-model-effort-router/README.md").read_text()
             self.assertIn("role", skill.lower())
-            self.assertIn("recommends", skill.lower())
+            if host == "codex":
+                self.assertIn("asks main to delegate", skill.lower())
+                self.assertIn("selected model and effort", skill.lower())
+            else:
+                self.assertIn("recommends", skill.lower())
             self.assertNotIn("Context Packet", skill)
             self.assertNotIn("L1-L5", skill)
             self.assertIn("mer route", skill)
             if host == "antigravity":
                 self.assertIn("mer run` is no longer supported", skill)
             self.assertNotIn("escalates the same session", readme)
-            self.assertIn(
-                "does not change the active turn's settings",
-                (root / "plugins/codex-model-effort-router/skills/classify/SKILL.md").read_text(),
-            )
+            if host == "codex":
+                self.assertIn("change Main's settings", skill)
+            elif host == "claude":
+                self.assertIn("does not change", skill)
+            else:
+                self.assertIn("cannot change", skill)
 
 
 if __name__ == "__main__":

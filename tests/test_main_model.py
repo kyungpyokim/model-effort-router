@@ -247,16 +247,23 @@ class MainModelTest(unittest.TestCase):
 
 
 class AdviceRecommendationTest(unittest.TestCase):
-    def test_advice_recommends_only_model_and_effort(self):
-        for host, model in ((hosts.CLAUDE, "claude-opus-5-5"), (hosts.CODEX, "gpt-6.2-astra")):
-            with self.subTest(host=host.name):
-                note = advice.render(plan(model, "high", options=(model, "other-model")), host)
-                self.assertIn(f"Recommended model: {model}; effort: high", note)
-                self.assertIn("Other configured options: other-model", note)
-                self.assertNotIn("Subagent", note)
-                self.assertNotIn("Context Packet", note)
-                self.assertNotIn("invoke:", note)
-                self.assertEqual(advice.summary(plan(model), host)["action"], "recommend")
+    def test_claude_advice_remains_recommendation_only(self):
+        model = "claude-opus-5-5"
+        note = advice.render(plan(model, "high", options=(model, "other-model")), hosts.CLAUDE)
+        self.assertIn(f"Recommended model: {model}; effort: high", note)
+        self.assertIn("Other configured options: other-model", note)
+        self.assertNotIn("Subagent", note)
+        self.assertNotIn("Context Packet", note)
+        self.assertNotIn("invoke:", note)
+        self.assertEqual(advice.summary(plan(model), hosts.CLAUDE)["action"], "recommend")
+
+    def test_codex_advice_requests_subagent_with_selected_model_and_effort(self):
+        model = "gpt-6.2-astra"
+        note = advice.render(plan(model, "high", options=(model, "other-model")), hosts.CODEX)
+        self.assertIn(f"spawn_agent(model='{model}', reasoning_effort='high'", note)
+        self.assertIn('fork_turns="none"', note)
+        self.assertIn("Other configured options: other-model", note)
+        self.assertEqual(advice.summary(plan(model), hosts.CODEX)["action"], "delegation_requested")
 
     def test_same_model_recommends_effort_without_delegation(self):
         note = advice.render(plan("claude-opus-5-5", "xhigh"), hosts.CLAUDE, main_model="claude-opus-5-5")
