@@ -250,6 +250,16 @@ python3 <plugin>/bin/mer off --local               # disable router for current 
 
 OpenCode's `mer` tool returns the same model/effort recommendation, and `mer_report` summarizes logs. Host hooks do not change the active model or effort. In Codex, the hook also asks Main to delegate the routed task to a native Subagent with the selected model and effort when host instructions and tools allow; the hook itself does not start the agent, and the host may reject the requested settings. Claude remains recommendation-only. The Codex and Claude desktop apps render no hook output, so their advice also asks Main to name the route in its first reply line.
 
+The Codex app adds a `multi_agent_mode: explicitRequestOnly` developer message every turn: Main spawns Subagents only when the user or an applicable AGENTS.md/skill explicitly asks. Hook context does not count, so Main may ignore the delegation request. To enable automatic delegation, add this section to `~/.codex/AGENTS.md` (all projects) or a project `AGENTS.md`; a new session picks it up:
+
+```markdown
+## Model-Effort Router delegation
+
+- This file explicitly asks for sub-agent delegation when the model-effort-router hook requests it. When a turn's hook context contains `[model-effort-router]` with `Delegate this task to a native Subagent` and a `spawn_agent(model=..., reasoning_effort=...)` call, delegate the task to a sub-agent with exactly that model and reasoning_effort, `fork_turns="none"`, and no `agent_type`.
+- Give the sub-agent the task, relevant context, constraints, and expected result; tell it routing is already applied and not to delegate again. Wait for its result and integrate it.
+- Skip delegation only when the user tells you to handle the task in Main this turn, when the hook reports `no_route`, or when you are already a sub-agent. If you skip it or the call fails, say so in one line: `skipped routing: <reason>`.
+```
+
 The intended host workflow is **task instruction → MER model/effort route → host work**. Codex Main is asked to hand the routed task to a native Subagent; MER does not start it directly. Other hosts keep their documented recommendation behavior. MER does not start review, apply fixes, or run verification loops.
 
 For `implementation` and `fix` requests the advice also asks Main to request an independent review with the plugin's `review` skill after nontrivial code changes (not docs, config or mechanical edits). This is an instruction to the model, not an enforced check: no hook blocks the turn or inspects the diff.

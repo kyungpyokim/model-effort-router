@@ -250,6 +250,16 @@ python3 <plugin>/bin/mer off --local               # 현재 저장소 로컬에�
 
 OpenCode의 `mer` 도구도 같은 모델·effort 추천을 반환하며, `mer_report`는 로그를 요약합니다. 호스트 hook은 활성 모델/effort를 직접 변경하지 않습니다. Codex에서는 hook이 Main에게 라우팅된 작업을 추천 모델·effort의 네이티브 서브에이전트에 위임하도록 요청합니다. hook이 직접 서브에이전트를 시작하지는 않으며, 호스트 지침이나 도구가 이를 제한하거나 요청한 설정을 거부할 수 있습니다. Claude는 계속 추천만 제공합니다. Codex·Claude 데스크톱 앱은 hook 출력을 표시하지 않으므로, 두 통합 모두 Main이 첫 답변 줄에 라우팅 결과를 적도록 요청합니다.
 
+Codex 앱은 매 턴 `multi_agent_mode: explicitRequestOnly` developer 메시지를 넣어, 사용자나 해당 AGENTS.md·skill이 명시적으로 요청할 때만 Main이 서브에이전트를 만들게 합니다. hook context는 이 요청으로 인정되지 않으므로 Main이 위임 요청을 따르지 않을 수 있습니다. 자동 위임을 쓰려면 아래 섹션을 `~/.codex/AGENTS.md`(모든 프로젝트) 또는 프로젝트 `AGENTS.md`에 추가하십시오. 새 세션부터 적용됩니다.
+
+```markdown
+## Model-Effort Router delegation
+
+- This file explicitly asks for sub-agent delegation when the model-effort-router hook requests it. When a turn's hook context contains `[model-effort-router]` with `Delegate this task to a native Subagent` and a `spawn_agent(model=..., reasoning_effort=...)` call, delegate the task to a sub-agent with exactly that model and reasoning_effort, `fork_turns="none"`, and no `agent_type`.
+- Give the sub-agent the task, relevant context, constraints, and expected result; tell it routing is already applied and not to delegate again. Wait for its result and integrate it.
+- Skip delegation only when the user tells you to handle the task in Main this turn, when the hook reports `no_route`, or when you are already a sub-agent. If you skip it or the call fails, say so in one line: `skipped routing: <reason>`.
+```
+
 호스트의 작업 흐름은 **작업 지시 → MER 모델·effort 라우팅 → 호스트 작업**입니다. Codex에서는 Main이 라우팅된 작업을 네이티브 서브에이전트에 맡기도록 요청받으며, MER hook이 직접 시작하지는 않습니다. 다른 호스트는 기존의 추천 동작을 유지합니다. MER가 리뷰, 수정, 검증 루프를 시작하지는 않습니다.
 
 ## 설정
